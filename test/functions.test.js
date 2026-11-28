@@ -42,6 +42,15 @@ function registerAll() {
       return { rows: rows.map(function(o) { return { id: o.id, orderNumber: '#' + o.name, customStatus: o.customStatus }; }), counts: counts, kpis: { packed: counts.packed, total: counts.all } };
     }
   });
+  // A list with a dropdown: the year chosen, and the years it offers.
+  actions.register({
+    name: 'yearList', event: 'listRows',
+    execute: function(ctx) {
+      seen.push(['yearList', ctx.query.pick]);
+      var year = ['2026', '2027'].indexOf(ctx.query.pick) !== -1 ? ctx.query.pick : '2026';
+      return { rows: [{ id: year, orderNumber: 'Holidays ' + year }], pick: { options: [{ key: 2026 }, { key: '2027', label: 'Next year' }, { key: '' }, { key: '2027' }], value: year } };
+    }
+  });
   actions.register({
     name: 'orderActivity', event: 'rowDetails',
     execute: function(ctx) { return [{ text: 'Status set for ' + ctx.id, sub: ctx.column.label }]; }
@@ -354,6 +363,25 @@ test('functions named by controls', async function(t) {
     assert.deepEqual(out.kpis, { packed: packedNow.length, total: 2 });
     assert.deepEqual(out.rows.map(function(r) { return r.orderNumber; }), packedNow);
     assert.equal(out.kpi, 'packed');
+  });
+
+  await t.test('a dropdown: what was chosen reaches the function, and its options come back cleaned', async function() {
+    var years = withNode(model.createScreen({ id: 'year_list', name: 'Holidays' }), 'list', {
+      rowsFrom: 'yearList', actions: [], pick: { label: 'Year' }, columns: [{ field: 'orderNumber', label: 'Holidays' }]
+    });
+    var pub = await publish(years.doc);
+    assert.equal(pub.status, 200, pub.body.message);
+    var res = await call('GET', '/factory/rows/year_list');
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(seen.pop(), ['yearList', '']);
+    assert.deepEqual(res.body.dataArray[0].pick, { options: [{ key: '2026', label: '2026' }, { key: '2027', label: 'Next year' }], value: '2026' });
+    res = await call('GET', '/factory/rows/year_list?pick=2027');
+    assert.deepEqual(seen.pop(), ['yearList', '2027']);
+    assert.equal(res.body.dataArray[0].pick.value, '2027');
+    assert.equal(res.body.dataArray[0].rows[0].orderNumber, 'Holidays 2027');
+    res = await call('GET', '/factory/rows/orders_board?pick=2027');
+    assert.equal(res.status, 400, 'a list with no dropdown');
+    assert.match(res.body.message, /no dropdown/);
   });
 
   await t.test('...a card the list does not have is none; a range that is not two days is refused', async function() {
