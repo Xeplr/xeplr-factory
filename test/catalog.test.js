@@ -43,6 +43,30 @@ test('every route names a group the catalog declares; menus too', function() {
   assert.equal(catalog.source, require('../package.json').name);
 });
 
+// "label": the apis row that guards the route today (API_NAMES). Auth copies
+// that row's grants onto the new path row, so it must be a row
+// migrations-auth/ really inserts, in the route's own group.
+test('every route names its label row: one migrations-auth inserts, in the same group', function() {
+  var fs = require('node:fs');
+  var path = require('node:path');
+  var dir = path.join(__dirname, '..', 'migrations-auth');
+  var rows = {};   // label → group, from ('<name>', '<group>') in the SQL
+  fs.readdirSync(dir).filter(function(f) { return f.endsWith('.sql'); }).forEach(function(f) {
+    var sql = fs.readFileSync(path.join(dir, f), 'utf8');
+    var re = /'([^']+)',\s*'(factory:[a-z]+)'/g;
+    var m;
+    while ((m = re.exec(sql))) rows[m[1]] = m[2];
+  });
+  var names = new Set(Object.values(factory.API_NAMES));
+  catalog.routes.forEach(function(r) {
+    var where = r.method + ' ' + r.path;
+    assert.ok(r.label, where + ' has no label');
+    assert.ok(names.has(r.label), where + ': ' + r.label + ' is not in API_NAMES');
+    assert.ok(rows[r.label], where + ': no migrations-auth row named ' + r.label);
+    assert.equal(rows[r.label], r.group, where + ': ' + r.label + ' is in ' + rows[r.label]);
+  });
+});
+
 test('the package exports it beside router()', function() {
   assert.equal(factory.catalog, catalog);
 });

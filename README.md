@@ -82,6 +82,8 @@ Auth adds the rows it lacks mapped to Super Admin only; the app grants the group
 | `factory:write` | `POST /factory/records/:key/save`, `/factory/records/:key/delete`, `/factory/files/:key/:field`, `/factory/buttons/:key/:button`, `/factory/buttons/:key/:button/files`; `GET /factory/buttons/:key/:button/options` |
 | `factory:design` | `PUT /factory/screens/:key/draft`; `POST /factory/screens/:key/publish`, `/factory/entities`; `GET /factory/functions`; `DELETE /factory/screens/:key` |
 
+Each route also carries `label`, the `apis` row that guards it today (`factory.API_NAMES`, e.g. `Delete factory form`): auth 1.11 gives a new path row exactly that row's role grants rather than the whole group's, since hosts grant rows unevenly inside a group. The test checks each label is a `migrations-auth/` row in the route's group.
+
 No menus: the app names its own screens.
 
 | export | what |
