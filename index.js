@@ -165,6 +165,9 @@ module.exports = {
   requiredEnv: requiredEnv,
   init: init,
   router: router,
+  // Every route router() serves, by group: mount { router, catalog } with
+  // @xeplr/base-apis 3.3 and each route is registered with the app's auth.
+  catalog: require('./lib/catalog'),
   stores: stores,
   registerHooks: registerHooks,
   registerModel: registerModel,
