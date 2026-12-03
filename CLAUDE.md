@@ -6,8 +6,9 @@ apps made with `@xeplr/cli` (and their phone apps). Not a form renderer — the 
 lives in `@xeplr/ui-factory/model` and is loaded from there.
 
 ## Where things are
-- `index.js` — `init({knex | database, connection, models, filesDir, hooks})` builds the stores; `router()`, `stores()`, `publishScreens(docs)` (boot-time publish of shipped screens, as every tenant `'*'`, forms ordered by `orderForPublish()`), `registerModel()`, `table()`, `FactoryModel`, `migrationsDir`, `authMigrationsDir`, `API_NAMES`, `formApiName`
+- `index.js` — `init({knex | database, connection, models, filesDir, hooks})` builds the stores; `router()`, `stores()`, `publishScreens(docs)` (boot-time publish of shipped screens, as every tenant `'*'`, forms ordered by `orderForPublish()`), `registerModel()`, `table()`, `FactoryModel`, `migrationsDir`, `authMigrationsDir`, `API_NAMES`, `formApiName`, `catalog`
 - `lib/router.js` — `createFactoryRouter(stores, {auth, access})`: every `/factory/*` route (list at top of file), `API_NAMES` (catalog names), `formApiName()` (per-form `'Save factory record: <key>'`), `requireApi()`, `sendError()`, `receive()` (multer, optional peer)
+- `lib/catalog.js` — every route `createFactoryRouter` serves with its group (`factory:view|write|design`, the group of its `API_NAMES` row), no menus; exported as `catalog`, registered with the host's auth by base-apis `createApp` routes `{ router, catalog }`. Same routes whatever the router's options
 - `lib/screens.js` — `createScreensStore(knex)`: `published`, `draft`, `list`, `allPublished`, `saveDraft`, `publishDraft`, `forgetScreen`, `publishedOnTableAllTenants`
 - `lib/records.js` — `createRecordsStore()`: `resolve(screenKey)` (screen → table/columns), `get`, `list`, `save`, `remove` (soft), `publish()` (draft → version AND create/alter the table; `confirmDrop`/`confirmConvert`), `removeScreen`, `options`, `describeTable`, `tablesForPicker`, codes via `freeCode()`
 - `lib/functions.js` — `createFunctionsStore()`: app functions a screen names — `rows`, `details`, `feed`, `recordDetails`, `suggest`, `buttonOptions`, `press` (function + params come from the published screen only)
@@ -25,7 +26,7 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 - Button: `POST /factory/buttons/:key/:button` → `functions.press()` → record read in caller's company → the registered function.
 
 ## To change X, edit Y
-- A new route → `lib/router.js` (+ `API_NAMES`) + `migrations-auth/000N_*.sql` (group + role mappings) in the same change
+- A new route → `lib/router.js` (+ `API_NAMES`) + its line in `lib/catalog.js` (`test/catalog.test.js` fails otherwise) + `migrations-auth/000N_*.sql` (group + role mappings) in the same change
 - How a record is validated/written → `lib/records.js` → `save()`
 - Column types / table changes on publish → `lib/records.js` → `publish()`, `checkTable()`
 - What a screen document may contain → `@xeplr/ui-factory` model, not here
@@ -46,4 +47,4 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 
 ## Test
 - `npm test` (`node --test test/*.test.js`). Needs a Postgres reachable via standard libpq env (`PGHOST=localhost PGPORT=5432 PGUSER=vikasbhandari`); creates throwaway DBs; skipped (reported) without one.
-- `factory.test.js` routes/publish/records; `functions.test.js` rows/buttons; `events.test.js` events; `files.test.js` uploads (sets `XEPLR_DATA_DIR`); `table.test.js` `factory.table()`; `stepper.test.js` stepper screens (every step's fields saved); `tagsChecklist.test.js` tag fields, button checklists, caller access in function context; `boot.test.js` `publishScreens` + routes guarded by the access catalog (tenancy on).
+- `factory.test.js` routes/publish/records; `functions.test.js` rows/buttons; `events.test.js` events; `files.test.js` uploads (sets `XEPLR_DATA_DIR`); `table.test.js` `factory.table()`; `stepper.test.js` stepper screens (every step's fields saved); `tagsChecklist.test.js` tag fields, button checklists, caller access in function context; `boot.test.js` `publishScreens` + routes guarded by the access catalog (tenancy on). `catalog.test.js` (catalog == real router, via devDep `@xeplr/auth` `catalogCheck`; the RegExp file route maps to `/factory/files/*`) needs no DB.

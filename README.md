@@ -66,6 +66,31 @@ The two file routes add no rows of their own: a file field's value is a record's
 
 The functions a screen's controls name have two rows (migration 0006): `List factory rows` (`factory:view` — a list's worked-out rows and a cell's hover box, to everyone who reads records) and `Press factory button` (`factory:write` — to everyone who writes them). What a button may then do is its function's to decide: it is given the caller.
 
+### Every route is registered
+
+`factory.catalog` lists every route `router()` serves, with its group — the groups above, the ones `migrations-auth/` already grants. Mount the two together with `@xeplr/base-apis` 3.3 and each route is registered with the app's own auth under the app's own prefix (Taskie mounts at `/api`, BI at `/factory`):
+
+```js
+routes: { '/api': { router: factory.router({ access: true, auth: { view, write, design } }), catalog: factory.catalog } }
+```
+
+Auth adds the rows it lacks mapped to Super Admin only; the app grants the groups to its roles (its `migrations-auth/`, or the Access Matrix). A route's group is that of the row that guards it (`factory.API_NAMES`). The router serves the same routes whatever its options — `access` and `auth` change who passes, never which routes exist — so the catalog is the full set. `test/catalog.test.js` lists the real router and fails when the two differ.
+
+| group | routes |
+|---|---|
+| `factory:view` | `GET /factory/screens`, `/factory/screens/:key`, `/factory/tables`, `/factory/options/:table`, `/factory/records/:key`, `/factory/records/:key/:id`, `/factory/rows/:key`, `/factory/rows/:key/details`, `/factory/feed/:key`, `/factory/details/:key`, `/factory/suggest/:key`, `/factory/files/*` |
+| `factory:write` | `POST /factory/records/:key/save`, `/factory/records/:key/delete`, `/factory/files/:key/:field`, `/factory/buttons/:key/:button`, `/factory/buttons/:key/:button/files`; `GET /factory/buttons/:key/:button/options` |
+| `factory:design` | `PUT /factory/screens/:key/draft`; `POST /factory/screens/:key/publish`, `/factory/entities`; `GET /factory/functions`; `DELETE /factory/screens/:key` |
+
+No menus: the app names its own screens.
+
+| export | what |
+|---|---|
+| `router(options)` | the routes below |
+| `catalog` | `{ source: '@xeplr/factory', groups, routes, menus }` — every route `router()` serves, by group |
+| `API_NAMES`, `formApiName()` | the `apis` row names each route checks with `{ access: true }` |
+| `migrationsDir`, `authMigrationsDir` | `factory_screens`; the access rows |
+
 ### The screens an app ships with
 
 ```js
