@@ -106,8 +106,22 @@ function registerAll() {
     execute: async function(ctx) {
       seen.push(['orderFeed', ctx.id, ctx.record.name, ctx.node.id, ctx.user && ctx.user.id]);
       var comments = await ctx.db('order_comments').where('orderId', ctx.id).select('id', 'body');
-      return comments.map(function(c) { return { id: 'c' + c.id, kind: 'comment', text: c.body, author: { name: 'Riya', badge: 'Packing' }, at: 'Today' }; })
+      return comments.map(function(c) {
+        var e = { id: 'c' + c.id, kind: 'comment', text: c.body, author: { name: 'Riya', badge: 'Packing' }, at: 'Today' };
+        // A comment offers "Notify team" unless it says it is quiet.
+        if (/quiet/.test(c.body)) return e;
+        return Object.assign(e, { buttons: ['notify'] });
+      })
         .concat([{ id: 'status', kind: 'event', text: 'Status: ' + ctx.record.customStatus }, { text: 'no id' }, { id: 'empty', text: '' }]);
+    }
+  });
+  // A feed entry's button: told the record and the comment it was pressed on.
+  actions.register({
+    name: 'notifyComment', event: 'button', description: 'Tells a team about a comment',
+    inputSchema: [{ name: 'team', type: 'string', required: true }],
+    execute: function(ctx) {
+      seen.push(['notifyComment', ctx.input.team, ctx.system.id, ctx.system.entry && ctx.system.entry.id, ctx.system.entry && ctx.system.entry.text]);
+      return { message: 'Told ' + ctx.input.team + ' about “' + ctx.system.entry.text + '”' };
     }
   });
   // An autocomplete's suggestions: what was typed reaches it; it answers a
@@ -449,10 +463,37 @@ test('functions named by controls', async function(t) {
     res = await call('GET', '/factory/feed/order_view?id=' + ids.GA1);
     assert.equal(res.status, 200, res.body.message);
     assert.deepEqual(res.body.dataArray[0].entries, [
-      { id: 'c' + saved.body.dataArray[0].id, kind: 'comment', text: 'Customer asked for gift wrap', author: { name: 'Riya', badge: 'Packing' }, at: 'Today', files: [], sub: null, convert: null, converted: null },
-      { id: 'status', kind: 'event', text: 'Status: ordered', author: null, at: null, files: [], sub: null, convert: null, converted: null }
+      { id: 'c' + saved.body.dataArray[0].id, kind: 'comment', text: 'Customer asked for gift wrap', author: { name: 'Riya', badge: 'Packing' }, at: 'Today', files: [], sub: null, buttons: ['notify'], convert: null, converted: null },
+      { id: 'status', kind: 'event', text: 'Status: ordered', author: null, at: null, files: [], sub: null, buttons: [], convert: null, converted: null }
     ], 'cleaned: the entry with no id and the empty one dropped');
     assert.deepEqual(seen.pop(), ['orderFeed', ids.GA1, 'GA1', made.id, 'u1']);
+  });
+
+  await t.test('a button on a comment (entryButtons): pressed on the record, naming the comment; refused on one that does not offer it', async function() {
+    var notify = { id: 'notify', label: 'Notify team', action: 'notifyComment', params: { team: 'Packing' } };
+    var made = withNode(model.createScreen({ id: 'order_notes', name: 'Order notes', source: 'orders' }), 'feed', { entriesFrom: 'orderFeed', entryButtons: [notify] });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 200, res.body.message);
+    var loud = (await call('POST', '/factory/records/order_comment_edit/save', { values: { orderId: ids.GA1, body: 'Box arrived broken' } })).body.dataArray[0].id;
+    var quiet = (await call('POST', '/factory/records/order_comment_edit/save', { values: { orderId: ids.GA1, body: 'quiet note' } })).body.dataArray[0].id;
+
+    res = await call('POST', '/factory/buttons/order_notes/notify', { id: ids.GA1, entry: 'c' + loud });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(res.body.dataArray[0].message, 'Told Packing about “Box arrived broken”');
+    assert.deepEqual(seen.pop(), ['notifyComment', 'Packing', ids.GA1, 'c' + loud, 'Box arrived broken']);
+
+    res = await call('POST', '/factory/buttons/order_notes/notify', { id: ids.GA1, entry: 'c' + quiet });
+    assert.equal(res.status, 409, 'a comment that does not offer it');
+    assert.match(res.body.message, /does not apply to that entry now/);
+    res = await call('POST', '/factory/buttons/order_notes/notify', { id: ids.GA1, entry: 'c999999' });
+    assert.equal(res.status, 409, 'no such comment');
+    res = await call('POST', '/factory/buttons/order_notes/notify', { id: ids.GA1 });
+    assert.equal(res.status, 400, 'which comment must be said');
+    assert.match(res.body.message, /Say which entry/);
+    res = await call('POST', '/factory/buttons/order_notes/notify', { id: ids.GA1, entry: 'c' + loud }, 'c2');
+    assert.equal(res.status, 404, 'another company\'s record');
+    assert.notEqual(seen.length && seen[seen.length - 1][0], 'notifyComment', 'the function never ran for a refused press');
+    seen.length = 0;   // the feed's function ran to check each press; the next test reads seen
   });
 
   await t.test('...another company\'s record is not found, and the record must be named', async function() {
