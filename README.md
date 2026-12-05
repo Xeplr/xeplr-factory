@@ -180,6 +180,8 @@ The id in front keeps two people's `scan.pdf` apart; the name after `__` is what
 
 The press then names them (`files`). Only paths **this person stored for this button** are taken — another field's file, another button's, another person's, or one that climbs out is refused (400) before the function runs. `required`, `multiple` and `maxFiles` are checked again. The function gets the paths as `input.files` and `system.files` = `[{ path, name, size, fullPath }]` to read the bytes from.
 
+**A button on a feed's entry** (a feed's `entryButtons`, @xeplr/ui-factory) is pressed with `{ id, entry }` — the record, and the entry's id. Before the function runs, the feed's function (`entriesFrom`) is asked again for the record, and the press is refused — 400 without `entry`, 409 when that entry is gone or no longer offers the button (`entry.buttons`). The function gets the entry, as the feed draws it, in `system.entry` (null for every other button).
+
 One limit worth knowing: within a company the route checks **access, not ownership** — a caller who may read that table's records may fetch any of its stored paths. And a file whose record is deleted, or whose value is replaced, stays on disk; tidying those up is the app's to schedule.
 
 ## Events — the app's code, picked by name in the screen
