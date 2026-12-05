@@ -2,6 +2,11 @@
   "name": "@xeplr/factory",
   "version": "3.3.0",
   "description": "Server side of @xeplr/ui-factory: versioned screen designs, and records saved to real per-entity tables with the screen's own validation",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Xeplr/xeplr-factory.git"
+  },
+  "homepage": "https://github.com/Xeplr/xeplr-factory#readme",
   "main": "index.js",
   "files": [
     "index.js",
