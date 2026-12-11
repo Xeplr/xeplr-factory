@@ -99,7 +99,19 @@ No menus: the app names its own screens.
 await factory.publishScreens([require('./screens/task/task-edit.screen.json'), require('./screens/task/task-list.screen.json')])
 ```
 
-At startup: publishes each screen that has **no published version yet** — creating its table — and leaves the rest alone, so a restart never puts a file back over a design someone has since changed. Ordered for you (a table before the dropdowns that point at it, lists last). Published for every tenant (`'*'`); a company's own later version wins for that company.
+At startup, for each screen:
+
+- **Never published:** it is published, and its table is created.
+- **Published from the file, and nobody has touched it since:** when the file has changed, the new file is published. A restart is how a changed screen reaches every server.
+- **Kept as it is** when anyone has published a version of their own or left a draft, in any company. A restart never puts a file back over a design someone changed.
+- **Refused, not failed,** when the new file would be destructive (it drops a column that holds data). The draft is discarded and the app starts with the published version.
+
+```js
+var r = await factory.publishScreens(docs)
+// { published: [ids], updated: [ids], kept: [ids], refused: [{ id, reason }] }
+```
+
+Log `updated` and `refused`, so a refused screen is seen. Screens are ordered for you: a table comes before the dropdowns that point at it, and lists come last. They are published for every tenant (`'*'`); a company's own later version wins for that company.
 
 ## A new entity, start to finish
 

@@ -6,10 +6,10 @@ apps made with `@xeplr/cli` (and their phone apps). Not a form renderer — the 
 lives in `@xeplr/ui-factory/model` and is loaded from there.
 
 ## Where things are
-- `index.js` — `init({knex | database, connection, models, filesDir, hooks})` builds the stores; `router()`, `stores()`, `publishScreens(docs)` (boot-time publish of shipped screens, as every tenant `'*'`, forms ordered by `orderForPublish()`), `registerModel()`, `table()`, `FactoryModel`, `migrationsDir`, `authMigrationsDir`, `API_NAMES`, `formApiName`, `catalog`
+- `index.js` — `init({knex | database, connection, models, filesDir, hooks})` builds the stores; `router()`, `stores()`, `publishScreens(docs)` → `{ published, updated, kept, refused }` (boot-time publish of shipped screens, as every tenant `'*'`, forms ordered by `orderForPublish()`), `registerModel()`, `table()`, `FactoryModel`, `migrationsDir`, `authMigrationsDir`, `API_NAMES`, `formApiName`, `catalog`
 - `lib/router.js` — `createFactoryRouter(stores, {auth, access})`: every `/factory/*` route (list at top of file), `API_NAMES` (catalog names), `formApiName()` (per-form `'Save factory record: <key>'`), `requireApi()`, `sendError()`, `receive()` (multer, optional peer)
 - `lib/catalog.js` — every route `createFactoryRouter` serves with its group (`factory:view|write|design`) and `label` (the `API_NAMES` row guarding it; auth 1.11 copies that row's grants), no menus; exported as `catalog`, registered with the host's auth by base-apis `createApp` routes `{ router, catalog }`. Same routes whatever the router's options
-- `lib/screens.js` — `createScreensStore(knex)`: `published`, `draft`, `list`, `allPublished`, `saveDraft`, `publishDraft`, `forgetScreen`, `publishedOnTableAllTenants`
+- `lib/screens.js` — `createScreensStore(knex)`: `published`, `draft`, `list`, `allPublished`, `saveDraft`, `publishDraft`, `forgetScreen`, `publishedOnTableAllTenants`, `touchedByOthers(key, userId)` (all tenants: a draft, or a publish by someone else), `discardDraft(key)`
 - `lib/records.js` — `createRecordsStore()`: `resolve(screenKey)` (screen → table/columns), `get`, `list`, `save`, `remove` (soft), `publish()` (draft → version AND create/alter the table; `confirmDrop`/`confirmConvert`), `removeScreen`, `options`, `describeTable`, `tablesForPicker`, codes via `freeCode()`
 - `lib/functions.js` — `createFunctionsStore()`: app functions a screen names — `rows`, `details`, `feed`, `recordDetails`, `suggest`, `buttonOptions`, `press` (function + params come from the published screen only; on a list with no `source`, `pressedRow()` asks its `rowsFrom` again with `query.row` — that row is the record)
 - `lib/hooks.js` — events by name (`beforeLoad/beforeSave/afterSave/beforeDelete/onError`) registered via `@xeplr/actions`; `eventsFor()`, `resolve()`, `reject()`, `refuseHookFiles()` (1.x hook files refused)
@@ -46,7 +46,7 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 - Delete is soft (`isActive = false`).
 - `API_NAMES` strings must match `migrations-auth` rows exactly; change both together.
 - `init()` needs `knex` or a DB name; it does not run migrations itself — the host applies `migrationsDir`.
-- `publishScreens()` keeps an already-published screen (it never overwrites the app's edits).
+- `publishScreens()` updates a published screen from its file ONLY when `screens.touchedByOthers(id, user)` is false — checked across ALL tenants, because a company's own version has a higher number than `'*'`'s and a shared update would otherwise outrank it. Same document (`sameDocument`, key-sorted JSON) → kept. A publish that throws (column dropped) → `discardDraft`, listed in `refused`, boot goes on.
 - `multer` is an optional peer: file routes need it installed.
 - Never write send code in `designRoutes.js`: a test goes through the real sending step (`slack-send`, `notify`), so test == real send.
 
