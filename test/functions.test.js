@@ -69,6 +69,15 @@ function registerAll() {
     }
   });
   actions.register({ name: 'tellHR', event: 'afterSave', execute: function() {} });
+  // A button on a list without a table: it gets the row the list's function gives.
+  actions.register({
+    name: 'rowNudge', event: 'button', description: 'Nudges a row of a list without a table',
+    execute: async function(arg) {
+      var s = arg.system;
+      seen.push(['rowNudge', s.record.orderNumber, s.id]);
+      return { message: 'Nudged ' + s.record.orderNumber };
+    }
+  });
   // A button that asks for rows — the packets an order went out in — and the
   // rows it starts from (what was given last time).
   actions.register({
@@ -247,6 +256,31 @@ test('functions named by controls', async function(t) {
     var res = await call('GET', '/factory/rows/order_list');
     assert.equal(res.status, 404);
     assert.match(res.body.message, /no list whose rows come from a function/);
+  });
+
+  await t.test('a button on a list without a table acts on the row its function gives now', async function() {
+    var made = withNode(model.createScreen({ id: 'orders_rows', name: 'Order rows' }), 'list', {
+      rowsFrom: 'orderList', actions: [], columns: [{ field: 'orderNumber', label: 'Order' }],
+      rowMenu: [{ id: 'nudge', label: 'Nudge', action: 'run', run: 'rowNudge', when: [{ field: 'customStatus', op: 'neq', value: 'packed' }] }]
+    });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 200, res.body.message);
+    res = await call('POST', '/factory/buttons/orders_rows/nudge', { id: ids.GA1 });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(res.body.dataArray[0].message, 'Nudged #GA1');
+    assert.deepEqual(seen.pop(), ['rowNudge', '#GA1', ids.GA1]);
+    res = await call('POST', '/factory/buttons/orders_rows/nudge', { id: ids.GA2 });
+    assert.equal(res.status, 409, 'the row decides: GA2 is packed, so Nudge does not apply');
+    res = await call('POST', '/factory/buttons/orders_rows/nudge', { id: ids.GA1 }, 'c2');
+    assert.equal(res.status, 404, 'a row the function does not give this company is not found');
+    assert.match(res.body.message, /not on "orders_rows" now/);
+    res = await call('POST', '/factory/buttons/orders_rows/nudge', { id: ids.GA1, files: ['x.pdf'] });
+    assert.equal(res.status, 400);
+    var other = withNode(model.createScreen({ id: 'no_rows', name: 'No rows' }), 'buttons', { buttons: [{ id: 'nudge', label: 'Nudge', action: 'rowNudge' }] });
+    res = await publish(other.doc);
+    assert.equal(res.status, 200, res.body.message);
+    res = await call('POST', '/factory/buttons/no_rows/nudge', { id: ids.GA1 });
+    assert.equal(res.status, 409, 'buttons that are not on a function-fed list still need a table');
   });
 
   await t.test('GET /factory/rows/:key/details: the column\'s hover box for one row', async function() {
