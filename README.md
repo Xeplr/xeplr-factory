@@ -156,6 +156,8 @@ A **stepper** is a way through one form, not several forms. The step a field sit
 
 A choice from a **fixed** list is checked against that list on the server too — `@xeplr/schema-handler`'s `options` compares one value, so it covers a dropdown and a radio but cannot check a multi-select's array. An id nobody offered is 400, naming the field. Options that come from a table are left to the column's foreign key.
 
+A **dependent dropdown** — `data.filterBy: { field, column }`, a defect sub type narrowed by the failure type chosen above it — is checked too: the chosen row, read in this company's scope, must hold in `column` the value saved in `field`. A pair that does not belong, or a sub type with nothing chosen above it, is 400 on the field. Publishing a screen whose `column` the options' table does not have is 422, naming it.
+
 ## Files
 
 A **file** field stores one thing in its column: the path the upload answered with — or, with `multiple`, several paths in one `text` column, comma separated, read back as a list (its `maxFiles` is checked on save like any rule). The bytes live in the folder of the tenant the request is for, under **`XEPLR_DATA_DIR`** (required — `@xeplr/actions`' `requiredEnv`; the app calls `registerApplication()`), in `screens/`, a folder per table:
@@ -333,7 +335,7 @@ All under `/factory`; responses are xeplr's `{ code, message, error, dataArray }
 | `GET /factory/buttons/:key/:button/options` | what a checklist in the button's popup offers for one record: `?id=<record>&field=<the ask field>` → its `optionsFrom` function's answer, cleaned (`[{ id, label, sub?, image? }]`). The record is read and the button's `when` / `disabledWhen` checked as a press does (404, 409). 404 for a field that is neither a checklist nor a fed choice. Part of pressing it: `Press factory button`, no row of its own |
 | `POST /factory/buttons/:key/:button/files` | a file the button's `ask.file` takes, stored before the press (multipart, field `file`) → `[{ path, name, size }]`. 400 when it is not a type or size `ask.file` takes, or the button takes no files. Part of pressing it: guarded by the same `Press factory button` row, no row of its own |
 | `GET /factory/tables` | tables a dropdown can point at: **masters first**, by the name people know them as ("Departments"), then every other table a published screen reads |
-| `GET /factory/options/:table` | `[{ id, name }]` for a dropdown |
+| `GET /factory/options/:table` | `[{ id, name }]` for a dropdown. `?with=<column>` adds that column to each row, as text — only a column a published screen narrows this table by (a dependent dropdown's `filterBy`), else 404 |
 | `GET /factory/records/:key` | a screen's records (a list screen reads its edit screen's fields). `?belongsTo=departmentId&belongsToId=<id>` returns only the rows whose column equals that id — a sub-table on a form. No id means **no rows**, never every row |
 | `GET /factory/records/:key/:id` | one record — what Edit opens |
 | `POST /factory/records/:key/save` | `{ id?, values }` → create or update; 422 with `fields` if a rule or a hook's `reject` fails |
