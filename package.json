@@ -43,10 +43,11 @@
   "dependencies": {
     "@xeplr/db": "^1.0.0",
     "@xeplr/schema-handler": "^1.0.5",
-    "@xeplr/utils": "^1.1.0"
+    "@xeplr/utils": "^1.1.0 || ^2.3.0"
   },
   "peerDependencies": {
-    "@xeplr/actions": "^2.0.0",
+    "@xeplr/actions": "^2.8.0",
+    "@xeplr/connections": ">=0.3.0",
     "express": "^4.0.0 || ^5.0.0",
     "multer": "^2.3.0"
   },
@@ -56,12 +57,16 @@
     },
     "@xeplr/actions": {
       "optional": true
+    },
+    "@xeplr/connections": {
+      "optional": true
     }
   },
   "devDependencies": {
-    "@xeplr/actions": "^2.0.0",
+    "@xeplr/actions": "^2.8.0",
     "@xeplr/auth": "^1.9.0",
-    "@xeplr/ui-factory": "^1.21.4",
+    "@xeplr/connections": "^0.3.0",
+    "@xeplr/ui-factory": "^1.28.1",
     "express": "^5.2.0",
     "multer": "^2.3.1"
   }

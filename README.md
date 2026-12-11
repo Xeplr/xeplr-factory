@@ -349,6 +349,37 @@ All under `/factory`; responses are xeplr's `{ code, message, error, dataArray }
 - **Codes are minted on the server, on the first save.** A field the screen marks as a generated code (`CMP-7K3QF9`, with its own prefix) is filled in here, once — a browser cannot be trusted to mint one, and a code that changed on edit could not be quoted. A **counted** identifier is the database's own identity column and is never written from here, on create or update.
 - **Masters** are forms marked `master` in the builder (Departments, statuses). They come first in `GET /factory/tables`, named, so a dropdown points at them by choice.
 
+## Message designs
+
+The Slack designer in `@xeplr/ui-factory` (`SlackDesignerPage`) saves its designs here, in `factory_designs` (migration `0003`). They are kept like screens: the designer's own document, checked on the server with the designer's own rules (`validateSlack`), and each company sees only its own. A deleted design is turned off, not removed. The table names each design's kind, so email and text designs can join it later.
+
+**Sending is not done here.** A design's document is what `@xeplr/actions`' `slack-send` takes as its message. The designer's test goes through `slack-send` too, so a test and a real send run the same code.
+
+```js
+var factory = require('@xeplr/factory')
+app.use('/api', factory.router({ access: true, samples: async (req, kind) => [{ id, label, payload }] }))
+var design = await factory.designs().get('slack', id)          // { id, name, document }, in the work's company
+factory.designFunctions({ kind: 'slack', list: 'designList', remove: 'removeDesign',
+                          usedBy: async (id) => ['Shipping → #ops'] }).forEach(actions.register)
+```
+
+- **`samples`:** what senders really posted. The designer offers it as the sample a design is filled with. Without it the designer still works, from a typed sample.
+- **`designFunctions`:** a `listRows` function for a screen that lists the designs, with each design's block count, what uses it and when it changed. Also a delete button, which refuses while `usedBy` names anything.
+- **Channels and tests need `@xeplr/connections`** (the `slack` type listed in `configure({ types })`) and **`@xeplr/actions` 2.8 or later**. Both are optional peers. Without them, only those two routes refuse.
+- **The client:** point it at the routes with `createSlackApi({ fetch: authFetch, base: '/api/factory/slack' })`. These routes answer plain JSON, not `{ dataArray }`, because that client reads the body as it is.
+
+| route | does | catalog row (group) |
+|---|---|---|
+| `GET /factory/slack/designs` | `{ designs: [{ id, name, changedAt }] }` A→Z; `?q=` searches names | `View factory designs` (`factory:view`) |
+| `GET /factory/slack/designs/:id` | `{ id, name, document, changedAt }`; another company's is 404 | `View factory designs` |
+| `POST /factory/slack/designs` | `{ document }` → the new design. A design the designer would refuse is 400, with `errors` | `Save factory design` (`factory:design`) |
+| `PUT /factory/slack/designs/:id` | `{ document }` → the design, changed | `Save factory design` |
+| `GET /factory/slack/calls` | `{ samples }` from the host's `samples(req, 'slack')` | `View factory designs` |
+| `GET /factory/slack/channels` | every saved Slack connection's channels, plus each webhook as one choice. No token is sent | `View factory designs` |
+| `POST /factory/slack/test` | `{ document, payload, connectionId, channelId }` → `{ ok, channel, ts }`. 400 when the request was wrong (no channel, a gone connection); 502 when Slack refused | `Send factory design test` (`factory:design`) |
+
+`migrations-auth/0007` grants the view row to Super Admin, CompanyAdmin, Admin, Creator, Editor and Viewer, and the save and test rows to all of those except Viewer.
+
 ## In the browser
 
 ```js

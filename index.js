@@ -23,6 +23,8 @@ var { refuseHookFiles } = require('./lib/hooks');
 var { createEntitiesStore } = require('./lib/entities');
 var { FactoryModel, createModels } = require('./lib/factoryModel');
 var { scopedTable } = require('./lib/table');
+var { createDesignsStore } = require('./lib/designs');
+var { designFunctions } = require('./lib/designFunctions');
 
 var requiredEnv = [];
 
@@ -57,7 +59,8 @@ async function init(config) {
   var entities = createEntitiesStore(_knex, screens, records);
   var files = createFilesStore(records, { filesDir: config.filesDir });
   var functions = createFunctionsStore(_knex, screens, models, files);
-  _stores = { screens: screens, records: records, entities: entities, models: models, files: files, functions: functions };
+  var designs = createDesignsStore(_knex);
+  _stores = { screens: screens, records: records, entities: entities, models: models, files: files, functions: functions, designs: designs };
   return _stores;
 }
 
@@ -67,7 +70,10 @@ function stores() {
 }
 
 /**
- * @param options.auth  middleware for every route, or { view, write, design }
+ * @param options.auth     middleware for every route, or { view, write, design }
+ * @param options.access   true: each route also checks its API_NAMES row
+ * @param options.samples  (req, kind) → [{ id, label, payload }]: what senders really
+ *                         posted, offered as a message designer's sample
  */
 function router(options) {
   return createFactoryRouter(stores(), options);
@@ -174,6 +180,12 @@ module.exports = {
   table: table,
   FactoryModel: FactoryModel,
   publishScreens: publishScreens,
+  // MESSAGE DESIGNS (factory_designs): what ui-factory's Slack designer makes.
+  // designs().get('slack', id) → { id, name, document } — the document is what
+  // @xeplr/actions' slack-send takes as its message.
+  designs: function() { return stores().designs; },
+  // Screen functions for a list of designs: designFunctions({ kind, list, remove, usedBy, when }).
+  designFunctions: function(opts) { return designFunctions(function() { return stores().designs; }, opts); },
   // For an app that runs migrations itself: factory_screens into its own
   // database, and the access rows into the auth database (XEPLR_AUTH_MIGRATIONS).
   migrationsDir: path.join(__dirname, 'migrations'),
