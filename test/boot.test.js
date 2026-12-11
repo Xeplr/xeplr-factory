@@ -83,13 +83,67 @@ test('startup', async function(t) {
     assert.equal(seen.status, 200, seen.body.message);
   });
 
-  await t.test('...and never over a screen that is already published', async function() {
+  var shown = async function(key) { return (await call('GET', '/factory/screens/' + key)).body.dataArray[0].document; };
+
+  await t.test('...the same file again: kept as it is', async function() {
+    var result = await factory.publishScreens([employee.edit, employee.list]);
+    assert.deepEqual(result.published, []);
+    assert.deepEqual(result.updated, []);
+    assert.deepEqual(result.kept.sort(), ['employee_edit', 'employee_list']);
+  });
+
+  await t.test('...a changed file updates a screen nobody has touched', async function() {
     var changed = Object.assign({}, employee.edit, { name: 'Changed in the file' });
     var result = await factory.publishScreens([changed, employee.list]);
-    assert.deepEqual(result.published, []);
-    assert.deepEqual(result.kept.sort(), ['employee_edit', 'employee_list']);
-    var doc = (await call('GET', '/factory/screens/employee_edit')).body.dataArray[0].document;
-    assert.notEqual(doc.name, 'Changed in the file');
+    assert.deepEqual(result.updated, ['employee_edit']);
+    assert.equal((await shown('employee_edit')).name, 'Changed in the file');
+    var again = await factory.publishScreens([changed, employee.list]);
+    assert.deepEqual(again.updated, [], 'once: the next start finds it the same');
+  });
+
+  // What a Super Admin does in the designer for every company: the shared ('*') version.
+  var shared = function(fn) { return runWithMt({ mtId1: '*' }, fn); };
+  var person = { id: 'u1' };
+
+  await t.test('...but never one a person has published in the designer', async function() {
+    await shared(async function() {
+      await factory.stores().screens.saveDraft('employee_edit', Object.assign({}, employee.edit, { name: 'Refined by a person' }), person);
+      await factory.stores().records.publish('employee_edit', {}, person);
+    });
+    var result = await factory.publishScreens([Object.assign({}, employee.edit, { name: 'The file again' }), employee.list]);
+    assert.deepEqual(result.updated, []);
+    assert.ok(result.kept.indexOf('employee_edit') !== -1);
+    assert.equal((await shared(function() { return factory.stores().screens.published('employee_edit'); })).document.name, 'Refined by a person');
+  });
+
+  await t.test('...nor one with a draft open in the designer', async function() {
+    await shared(function() { return factory.stores().screens.saveDraft('department_list', Object.assign({}, department.list, { name: 'Being edited' }), person); });
+    var result = await factory.publishScreens([Object.assign({}, department.list, { name: 'From the file' })]);
+    assert.deepEqual(result.updated, []);
+    var waiting = await shared(function() { return factory.stores().screens.draft('department_list'); });
+    assert.equal(waiting.document.name, 'Being edited', 'the person\'s draft is theirs still');
+  });
+
+  await t.test('...and a company\'s own version is never overwritten', async function() {
+    var own = Object.assign({}, department.edit, { name: 'Ours' });
+    assert.equal((await call('PUT', '/factory/screens/department_edit/draft', { document: own })).status, 200);
+    assert.equal((await call('POST', '/factory/screens/department_edit/publish', {})).status, 200);
+    var result = await factory.publishScreens([Object.assign({}, department.edit, { name: 'Department (new file)' })]);
+    assert.deepEqual(result.updated, [], 'not even the shared one: its number would beat theirs');
+    assert.equal((await shown('department_edit')).name, 'Ours', 'company c1 keeps its own');
+  });
+
+  await t.test('...and a change that would drop a column is not forced', async function() {
+    var site = model.screensFromSpec({ entity: 'site', fields: [{ label: 'Name', required: true }, { label: 'Code' }] });
+    await factory.publishScreens([site.edit]);
+    var fewer = Object.assign({}, site.edit, { nodes: site.edit.nodes.filter(function(n) { return !(n.props && n.props.name === 'code'); }) });
+    var result = await factory.publishScreens([fewer]);
+    assert.deepEqual(result.updated, []);
+    assert.equal(result.refused.length, 1, JSON.stringify(result));
+    assert.equal(result.refused[0].id, 'site_edit');
+    var now = await shared(function() { return factory.stores().screens.published('site_edit'); });
+    assert.ok(now.document.nodes.some(function(n) { return n.props && n.props.name === 'code'; }), 'the published one keeps serving');
+    assert.equal(await shared(function() { return factory.stores().screens.draft('site_edit'); }), null, 'and no draft is left behind');
   });
 
   await t.test('records saved by a company are that company\'s', async function() {

@@ -83,9 +83,18 @@ function router(options) {
  * Publish the screens an app ships with — its starting designs — the first
  * time it runs.
  *
- * ONLY screens with no published version are published. Once a person has
- * refined a screen in the designer, the database is the design and the file is
- * history, so a restart never puts the file back over their work.
+ * A screen with no published version is published. One that is published
+ * already is UPDATED from its file only while nobody has touched it: its
+ * every version of it was published by this same boot user (never by a
+ * person in the designer), no draft is waiting, and the file differs. So a new release
+ * of the app reaches the screens it ships. "Nobody" means in ANY company: a
+ * company's own version is newest by number, so an update would land over
+ * it. Once a person has refined a
+ * screen in the designer, the database is the design and the file is history
+ * — a restart never puts the file back over their work.
+ *
+ * An update that would change the table destructively (drop or convert a
+ * column) is not forced: the screen stays as it is, and `refused` says why.
  *
  * Shared by every tenant: published with '*' in each tenancy level, so every
  * company starts from the same screens (a company's own later version wins
@@ -94,7 +103,7 @@ function router(options) {
  *
  * @param documents  screen documents, in any order
  * @param options.user  who to record as the publisher (default { id: 'system' })
- * @returns {{ published: string[], kept: string[] }}
+ * @returns {{ published: string[], updated: string[], kept: string[], refused: [{ id, reason }] }}
  */
 async function publishScreens(documents, options) {
   var s = stores();
@@ -106,10 +115,25 @@ async function publishScreens(documents, options) {
 
   var ordered = orderForPublish(documents || [], model);
   return runWithMt(everyone, async function() {
-    var result = { published: [], kept: [] };
+    var result = { published: [], updated: [], kept: [], refused: [] };
     for (var i = 0; i < ordered.length; i++) {
       var doc = ordered[i];
-      if (await s.screens.published(doc.id)) { result.kept.push(doc.id); continue; }
+      var current = await s.screens.published(doc.id);
+      if (current) {
+        // A person's work — published in the designer, or a draft open — is never overwritten.
+        var untouched = !(await s.screens.touchedByOthers(doc.id, user.id));
+        if (!untouched || sameDocument(current.document, doc)) { result.kept.push(doc.id); continue; }
+        await s.screens.saveDraft(doc.id, doc, user);
+        try {
+          await s.records.publish(doc.id, {}, user);
+          result.updated.push(doc.id);
+        } catch (err) {
+          // Not forced: the published version keeps serving; the draft goes, so the designer is not left holding the file.
+          await s.screens.discardDraft(doc.id);
+          result.refused.push({ id: doc.id, reason: err.message });
+        }
+        continue;
+      }
       await s.screens.saveDraft(doc.id, doc, user);
       try {
         await s.records.publish(doc.id, {}, user);
@@ -121,6 +145,16 @@ async function publishScreens(documents, options) {
     }
     return result;
   });
+}
+
+/** The same document, whatever order its keys were stored in (jsonb sorts them). */
+function sameDocument(a, b) {
+  return canonical(typeof a === 'string' ? JSON.parse(a) : a) === canonical(b);
+}
+function canonical(v) {
+  if (Array.isArray(v)) return '[' + v.map(canonical).join(',') + ']';
+  if (v && typeof v === 'object') return '{' + Object.keys(v).sort().filter(function(k) { return v[k] !== undefined; }).map(function(k) { return JSON.stringify(k) + ':' + canonical(v[k]); }).join(',') + '}';
+  return JSON.stringify(v);
 }
 
 /** Forms whose table others point at first, forms next, lists (no fields) last. */
