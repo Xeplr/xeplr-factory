@@ -16,8 +16,8 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 - `lib/files.js` — `createFilesStore()`: file fields and button files under `filesDir`; `store`, `download`, `inside()` path check, `safeName`/`safeSegment`
 - `lib/entities.js` — `createEntitiesStore()`: `create(spec)` makes a new form's list + edit screens as drafts
 - `lib/factoryModel.js` — `FactoryModel` (per-field `set`/`get`), `createModels()`; `lib/table.js` — `scopedTable()` behind `factory.table()`
-- `lib/designs.js` — `createDesignsStore(knex)`: MESSAGE DESIGNS in `factory_designs` by kind (`KINDS`: `slack` → ui-factory `validateSlack`); `list/get/save/remove/checked(kind, …)`, tenancy via `tenancy.js`. Exported as `factory.designs()`
-- `lib/designRoutes.js` — `mountDesignRoutes()`: the Slack designer's `/factory/slack/designs|calls|channels|test` — PLAIN JSON (ui-factory `createSlackApi` reads it), not `{dataArray}`; channels = `@xeplr/connections` `slackChannels.find`, test = `@xeplr/actions` `slack-send` (both optional peers); `options.samples(req, kind)`
+- `lib/designs.js` — `createDesignsStore(knex)`: MESSAGE DESIGNS in `factory_designs` by kind (`KINDS`: `slack` → ui-factory `validateSlack`, `text` → `validateText` (1.29+)); `list/get/save/remove/checked(kind, …)`, tenancy via `tenancy.js`. Exported as `factory.designs()`
+- `lib/designRoutes.js` — `mountDesignRoutes()` → `mountKind()` per `KINDS` entry: `/factory/<kind>/designs|calls|channels|test` — PLAIN JSON (ui-factory `createDesignApi` reads it), not `{dataArray}`; channels = `@xeplr/connections` `slackChannels.find`, test = `TESTS[kind]`: slack → `slack-send`, text → `notify` (sender `slack`, actions 2.9) — the host registers them; `ASKED` codes → 400, else 502; `options.samples(req, kind)`
 - `lib/designFunctions.js` — `designFunctions(designsOf, { kind, list, remove?, usedBy?, when? })`: listRows + delete button for a designs list screen; `factory.designFunctions(opts)`
 - `lib/tenancy.js` — raw-knex tenancy: `scope()` (mtIdN = current or `'*'`, `isActive`), `stampTenant()`, `stampAudit()`
 - `lib/model.js` — `load()`: `import('@xeplr/ui-factory/model')` once (ESM from CJS)
@@ -37,7 +37,7 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 - Event names / order → `lib/hooks.js` → `BY_OPERATION`, `EVENT_KEYS`
 - Tenancy on entity tables → `lib/tenancy.js`
 - Upload limits / folders → `lib/files.js`
-- A new message designer (email, text) → a `KINDS` entry in `lib/designs.js` + its routes in `lib/designRoutes.js` + `lib/catalog.js`; sending stays in `@xeplr/actions`
+- A new message designer → a `KINDS` entry in `lib/designs.js` (routes follow) + a `TESTS` entry in `lib/designRoutes.js` + its seven lines in `lib/catalog.js` (same API names, no new migrations-auth rows); sending stays in `@xeplr/actions`
 - Getter/setter shaping → `lib/factoryModel.js`
 
 ## Rules and traps
@@ -48,8 +48,8 @@ lives in `@xeplr/ui-factory/model` and is loaded from there.
 - `init()` needs `knex` or a DB name; it does not run migrations itself — the host applies `migrationsDir`.
 - `publishScreens()` keeps an already-published screen (it never overwrites the app's edits).
 - `multer` is an optional peer: file routes need it installed.
-- Never write send code in `designRoutes.js`: a test goes through `slack-send`, so test == real send.
+- Never write send code in `designRoutes.js`: a test goes through the real sending step (`slack-send`, `notify`), so test == real send.
 
 ## Test
 - `npm test` (`node --test test/*.test.js`). Needs a Postgres reachable via standard libpq env (`PGHOST=localhost PGPORT=5432 PGUSER=vikasbhandari`); creates throwaway DBs; skipped (reported) without one.
-- `factory.test.js` routes/publish/records; `functions.test.js` rows/buttons; `events.test.js` events; `files.test.js` uploads (sets `XEPLR_DATA_DIR`); `table.test.js` `factory.table()`; `stepper.test.js` stepper screens (every step's fields saved); `tagsChecklist.test.js` tag fields, button checklists, caller access in function context; `boot.test.js` `publishScreens` + routes guarded by the access catalog (tenancy on). `catalog.test.js` (catalog == real router, via devDep `@xeplr/auth` `catalogCheck`; the RegExp file route maps to `/factory/files/*`) needs no DB. `designs.test.js` (designs routes, real Postgres + connections + `slack-send` against a local fake Slack), `designAccess.test.js` (`migrations-auth` over auth's own migrations: roles).
+- `factory.test.js` routes/publish/records; `functions.test.js` rows/buttons; `events.test.js` events; `files.test.js` uploads (sets `XEPLR_DATA_DIR`); `table.test.js` `factory.table()`; `stepper.test.js` stepper screens (every step's fields saved); `tagsChecklist.test.js` tag fields, button checklists, caller access in function context; `boot.test.js` `publishScreens` + routes guarded by the access catalog (tenancy on). `catalog.test.js` (catalog == real router, via devDep `@xeplr/auth` `catalogCheck`; the RegExp file route maps to `/factory/files/*`) needs no DB. `designs.test.js` (slack and text design routes, real Postgres + connections + `slack-send` / `notify` against a local fake Slack), `designAccess.test.js` (`migrations-auth` over auth's own migrations: roles).

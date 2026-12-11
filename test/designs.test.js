@@ -1,7 +1,8 @@
 // MESSAGE DESIGNS against a real Postgres, over HTTP through the factory
 // router: saving checks with the designer's own rules, each company sees only
 // its own, every route checks its catalog row, the channels come from saved
-// Slack connections, a test is posted by @xeplr/actions' slack-send, and the
+// Slack connections, a test is posted by @xeplr/actions' slack-send (a text
+// design's by its notify step, sender slack), and the
 // screen functions list and delete. Slack is a local HTTP server answering as
 // Slack's Web API and hooks.slack.com do — never Slack.
 // Skipped, out loud, when there is no Postgres.
@@ -77,6 +78,9 @@ before(async function() {
   db.registerMTs({ l1: { name: 'companyId', header: 'x-company-id' } });
   actions = require('@xeplr/actions');
   actions.register(actions.builtins.slackSend);
+  // What a text design's test runs, as the workflow engine registers it.
+  actions.register(actions.builtins.notify);
+  actions.register(actions.builtins.notifySlack);
   connections = require('@xeplr/connections');
   var connDir = path.dirname(require.resolve('@xeplr/connections/package.json'));
   await knex.raw(fs.readFileSync(path.join(connDir, 'migrations/connections_0001_connection_info.sql'), 'utf8'));
@@ -101,7 +105,7 @@ before(async function() {
   app.use('/api', factory.router({
     access: true,
     samples: async function(req, kind) {
-      assert.equal(kind, 'slack');
+      assert.ok(kind === 'slack' || kind === 'text', kind);
       return [{ id: 'r1', label: 'Order 42', payload: { order_id: 42, status: 'Delivered', courier: 'X' } }, { id: 'bad', payload: null }];
     }
   }));
@@ -233,6 +237,58 @@ test('Slack saying no is told as Slack saying no (502), in plain words', async f
   var r = await call('POST', '/api/factory/slack/test', { document: DESIGN, payload: {}, connectionId: global.botId, channelId: 'CBAD' });
   assert.equal(r.status, 502);
   assert.match(r.body.message, /not in that channel/);
+});
+
+var TEXT = { kind: 'xeplr-text', version: 1, name: 'Shipment line', text: 'Order {{order_id}} is {{status|upper}} for {{who}}' };
+
+test('text designs: their own routes and kind, saved with the text designer\'s rules', async function(t) {
+  if (skip) return t.skip(skip);
+  var r = await call('POST', '/api/factory/text/designs', { document: TEXT });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.document.kind, 'xeplr-text');
+  assert.equal(r.body.document.id, r.body.id, 'the saved document carries its id');
+  global.textId = r.body.id;
+  assert.deepEqual((await call('GET', '/api/factory/text/designs')).body.designs.map(function(d) { return d.name; }), ['Shipment line']);
+  assert.ok(!(await call('GET', '/api/factory/slack/designs')).body.designs.some(function(d) { return d.id === global.textId; }), 'a text design is not a Slack design');
+  assert.equal((await call('GET', '/api/factory/slack/designs/' + global.textId)).status, 404);
+  r = await call('POST', '/api/factory/text/designs', { document: DESIGN });
+  assert.equal(r.status, 400, 'a Slack design is not saved as text');
+  assert.equal(r.body.code, 'TEXT_INVALID');
+  r = await call('POST', '/api/factory/text/designs', { document: Object.assign({}, TEXT, { text: '{{x|euro}}' }) });
+  assert.equal(r.status, 400);
+  assert.match(r.body.message, /euro/);
+  r = await call('POST', '/api/factory/text/designs', { document: TEXT }, 'acme', ['View factory designs']);
+  assert.equal(r.status, 403, 'saving asks for its own catalog row');
+  assert.equal((await call('GET', '/api/factory/text/designs/' + global.textId, null, 'globex')).status, 404, 'another company sees nothing');
+  assert.equal((await call('GET', '/api/factory/text/calls')).body.samples.length, 1);
+});
+
+test('a text design\'s test is posted by the notify step\'s slack sender — the words filled and escaped', async function(t) {
+  if (skip) return t.skip(skip);
+  seen.length = 0;
+  var r = await call('POST', '/api/factory/text/test', { document: TEXT, payload: { order_id: 42, status: 'delivered', who: '<!channel>' }, connectionId: global.botId, channelId: 'C111' });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { ok: true, channel: 'C111', ts: '1765440000.0001' });
+  var posted = seen.filter(function(s) { return s.path === '/chat.postMessage'; });
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].body.text, 'Order 42 is DELIVERED for &lt;!channel&gt;');
+  seen.length = 0;
+  r = await call('POST', '/api/factory/text/test', { document: TEXT, payload: { order_id: 7 }, connectionId: global.hookId });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(seen[0].path, '/services/T1/B1/abc');
+  r = await call('POST', '/api/factory/text/test', { document: TEXT, payload: {}, connectionId: global.botId });
+  assert.equal(r.status, 400);
+  assert.equal(r.body.code, 'CHANNEL_MISSING');
+  r = await call('POST', '/api/factory/text/test', { document: TEXT, payload: {}, connectionId: global.botId, channelId: 'CBAD' });
+  assert.equal(r.status, 502);
+  assert.match(r.body.message, /not in that channel/);
+});
+
+test('screen functions for text designs: their words in a few', async function(t) {
+  if (skip) return t.skip(skip);
+  var fns = factory.designFunctions({ kind: 'text', list: 'textDesigns' });
+  var rows = (await asAcme(function() { return fns[0].execute({ query: {} }); })).rows;
+  assert.deepEqual(rows.map(function(r) { return [r.name, r.blocksText, r.usedByText]; }), [['Shipment line', 'Order {{order_id}} is {{status|upper}} for {{who}}', 'Not used yet']]);
 });
 
 test('screen functions: the list says what uses each; delete is refused while something does', async function(t) {

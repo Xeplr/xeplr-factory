@@ -351,9 +351,16 @@ All under `/factory`; responses are xeplr's `{ code, message, error, dataArray }
 
 ## Message designs
 
-The Slack designer in `@xeplr/ui-factory` (`SlackDesignerPage`) saves its designs here, in `factory_designs` (migration `0003`). They are kept like screens: the designer's own document, checked on the server with the designer's own rules (`validateSlack`), and each company sees only its own. A deleted design is turned off, not removed. The table names each design's kind, so email and text designs can join it later.
+The message designers in `@xeplr/ui-factory` save their designs here, in `factory_designs` (migration `0003`), one **kind** per designer:
 
-**Sending is not done here.** A design's document is what `@xeplr/actions`' `slack-send` takes as its message. The designer's test goes through `slack-send` too, so a test and a real send run the same code.
+| kind | designer | checked with | a test is sent by |
+|---|---|---|---|
+| `slack` | `SlackDesignerPage` (Slack's blocks) | `validateSlack` | `@xeplr/actions`' `slack-send` |
+| `text` | `TextDesignerPage` (plain words with `{{values}}`, for any sender) — 3.6 | `validateText` (ui-factory 1.29+) | `@xeplr/actions`' `notify` step, sender `slack` (2.9+) |
+
+They are kept like screens: the designer's own document, checked on the server with the designer's own rules, and each company sees only its own. A deleted design is turned off, not removed. Each kind has the same routes under `/factory/<kind>/`; a design of one kind is not found under another.
+
+**Sending is not done here.** A design's document is what the sending step takes (`slack-send`'s `message`, a `notify` line's `design`). The designer's test goes through that same step, so a test and a real send run the same code. The host registers those steps, as it does for real sends (the workflow engine registers `slack-send`, `notify` and `notifySlack`).
 
 ```js
 var factory = require('@xeplr/factory')
@@ -364,9 +371,9 @@ factory.designFunctions({ kind: 'slack', list: 'designList', remove: 'removeDesi
 ```
 
 - **`samples`:** what senders really posted. The designer offers it as the sample a design is filled with. Without it the designer still works, from a typed sample.
-- **`designFunctions`:** a `listRows` function for a screen that lists the designs, with each design's block count, what uses it and when it changed. Also a delete button, which refuses while `usedBy` names anything.
-- **Channels and tests need `@xeplr/connections`** (the `slack` type listed in `configure({ types })`) and **`@xeplr/actions` 2.8 or later**. Both are optional peers. Without them, only those two routes refuse.
-- **The client:** point it at the routes with `createSlackApi({ fetch: authFetch, base: '/api/factory/slack' })`. These routes answer plain JSON, not `{ dataArray }`, because that client reads the body as it is.
+- **`designFunctions`:** a `listRows` function for a screen that lists the designs of one kind, with each design's block count (a text design: its words, cut short), what uses it and when it changed. Also a delete button, which refuses while `usedBy` names anything.
+- **Channels and tests need `@xeplr/connections`** (the `slack` type listed in `configure({ types })`) and **`@xeplr/actions` 2.8 or later** (2.9 for text designs). Both are optional peers. Without them, only those two routes refuse.
+- **The client:** point it at the routes with `createSlackApi({ fetch: authFetch, base: '/api/factory/slack' })`, or `createTextApi({ …, base: '/api/factory/text' })`. These routes answer plain JSON, not `{ dataArray }`, because that client reads the body as it is.
 
 | route | does | catalog row (group) |
 |---|---|---|
@@ -377,6 +384,7 @@ factory.designFunctions({ kind: 'slack', list: 'designList', remove: 'removeDesi
 | `GET /factory/slack/calls` | `{ samples }` from the host's `samples(req, 'slack')` | `View factory designs` |
 | `GET /factory/slack/channels` | every saved Slack connection's channels, plus each webhook as one choice. No token is sent | `View factory designs` |
 | `POST /factory/slack/test` | `{ document, payload, connectionId, channelId }` → `{ ok, channel, ts }`. 400 when the request was wrong (no channel, a gone connection); 502 when Slack refused | `Send factory design test` (`factory:design`) |
+| `… /factory/text/…` | the same seven routes for text designs; the test posts the filled words through `notify`'s `slack` sender (`&`, `<`, `>` escaped) | the same rows |
 
 `migrations-auth/0007` grants the view row to Super Admin, CompanyAdmin, Admin, Creator, Editor and Viewer, and the save and test rows to all of those except Viewer.
 
