@@ -25,6 +25,7 @@ var { FactoryModel, createModels } = require('./lib/factoryModel');
 var { scopedTable } = require('./lib/table');
 var { createDesignsStore } = require('./lib/designs');
 var { designFunctions } = require('./lib/designFunctions');
+var { uploadLinkFunction } = require('./lib/uploadLinkFunction');
 
 var requiredEnv = [];
 
@@ -220,6 +221,9 @@ module.exports = {
   designs: function() { return stores().designs; },
   // Screen functions for a list of designs: designFunctions({ kind, list, remove, usedBy, when }).
   designFunctions: function(opts) { return designFunctions(function() { return stores().designs; }, opts); },
+  // A recorder's uploadFrom: a signed link to a saved S3 connection, so the
+  // video goes straight from the browser. uploadLinkFunction({ name, connection, folder?, fileName?, expiresIn? }).
+  uploadLinkFunction: uploadLinkFunction,
   // For an app that runs migrations itself: factory_screens into its own
   // database, and the access rows into the auth database (XEPLR_AUTH_MIGRATIONS).
   migrationsDir: path.join(__dirname, 'migrations'),
