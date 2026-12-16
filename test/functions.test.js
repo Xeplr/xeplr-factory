@@ -142,6 +142,16 @@ function registerAll() {
       return { message: 'Told ' + ctx.input.team + ' about “' + ctx.system.entry.text + '”' };
     }
   });
+  // A recorder's signed link: the video's type and size reach it; it answers
+  // a link with some things the browser must not get (cleaned before it leaves).
+  actions.register({
+    name: 'interviewUploadLink', event: 'uploadLink', description: 'Where the interview video goes',
+    execute: function(ctx) {
+      seen.push(['interviewUploadLink', ctx.query.contentType, ctx.query.bytes, ctx.node.id, ctx.user && ctx.user.id]);
+      return { url: 'https://bucket.s3.amazonaws.com/iv/u1.webm?X-Amz-Signature=x', method: 'PUT', headers: { 'content-type': 'video/webm', nested: { no: 1 } }, key: 'iv/u1.webm', bucket: 'secret-ish' };
+    }
+  });
+  actions.register({ name: 'noLink', event: 'uploadLink', execute: function() { return { url: 'javascript:alert(1)' }; } });
   // An autocomplete's suggestions: what was typed reaches it; it answers a
   // few good ones and some it should not (cleaned before they leave).
   actions.register({
@@ -325,6 +335,44 @@ test('functions named by controls', async function(t) {
     assert.match(res.body.message, /no autocomplete field "nope"/);
     res = await call('GET', '/factory/suggest/no_such_screen?node=' + made.id + '&q=hor');
     assert.equal(res.status, 404);
+  });
+
+  await t.test('a recorder\'s uploadFrom: refused at publish unless an "uploadLink" function; then POST /factory/upload-link answers a clean link', async function() {
+    var made = withNode(model.createScreen({ id: 'interview_rec', name: 'Interview' }), 'recorder', { title: 'Your interview', uploadFrom: 'orderList' });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 422);
+    assert.match(res.body.message, /props\.uploadFrom: "orderList" is written for "listRows", not "uploadLink"/);
+    var good = Object.assign({}, made.doc, { nodes: [Object.assign({}, made.doc.nodes[0], { props: Object.assign({}, made.doc.nodes[0].props, { uploadFrom: 'interviewUploadLink' }) })] });
+    res = await publish(good);
+    assert.equal(res.status, 200, res.body.message);
+
+    res = await call('POST', '/factory/upload-link/interview_rec', { node: made.id, contentType: '  video/webm;codecs=vp8 ', bytes: 327 });
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(res.body.dataArray, [{ url: 'https://bucket.s3.amazonaws.com/iv/u1.webm?X-Amz-Signature=x', method: 'PUT', headers: { 'content-type': 'video/webm' }, key: 'iv/u1.webm' }], 'only url, method, plain headers and key leave');
+    assert.deepEqual(seen.pop(), ['interviewUploadLink', 'video/webm;codecs=vp8', 327, made.id, 'u1'], 'the type trimmed, the size, the recorder, who asked');
+
+    res = await call('POST', '/factory/upload-link/interview_rec', { contentType: 'video/webm', bytes: 'lots' });
+    assert.equal(res.status, 200, 'the screen\'s only recorder when none is named');
+    assert.equal(seen.pop()[2], null, 'a size that is not a whole number reaches it as null');
+
+    res = await call('POST', '/factory/upload-link/interview_rec', { node: 'nope' });
+    assert.equal(res.status, 404);
+    assert.match(res.body.message, /no recorder "nope"/);
+    res = await call('POST', '/factory/upload-link/no_such_screen', { node: made.id });
+    assert.equal(res.status, 404);
+
+    var plain = withNode(model.createScreen({ id: 'plain_rec', name: 'Plain' }), 'recorder', { title: 'No upload' });
+    res = await publish(plain.doc);
+    assert.equal(res.status, 200, res.body.message);
+    res = await call('POST', '/factory/upload-link/plain_rec', { node: plain.id });
+    assert.equal(res.status, 404, 'a recorder with no uploadFrom has no link');
+
+    var bad = withNode(model.createScreen({ id: 'bad_rec', name: 'Bad' }), 'recorder', { uploadFrom: 'noLink' });
+    res = await publish(bad.doc);
+    assert.equal(res.status, 200, res.body.message);
+    res = await call('POST', '/factory/upload-link/bad_rec', { node: bad.id });
+    assert.equal(res.status, 502);
+    assert.match(res.body.message, /"noLink" answered no link/);
   });
 
   await t.test('a choice from a function: refused at publish unregistered; then GET /factory/fields answers, by screen and field only', async function() {
