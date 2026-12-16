@@ -78,6 +78,15 @@ function registerAll() {
       return { message: 'Nudged ' + s.record.orderNumber };
     }
   });
+  // A choice whose options a function works out: the caller's company and
+  // who asked reach it; one answer is cleaned up.
+  actions.register({
+    name: 'templateChoices', event: 'fieldOptions', description: 'Email templates of this company',
+    execute: function(ctx) {
+      seen.push(['templateChoices', ctx.field, ctx.tenant && ctx.tenant.mtId1, ctx.user && ctx.user.id]);
+      return [{ name: 'Interview invitation' }, { id: 'campus', name: 'Campus invite', secret: 'x' }, { id: 'campus' }, null];
+    }
+  });
   // A button that asks for rows — the packets an order went out in — and the
   // rows it starts from (what was given last time).
   actions.register({
@@ -318,6 +327,28 @@ test('functions named by controls', async function(t) {
     assert.equal(res.status, 404);
   });
 
+  await t.test('a choice from a function: refused at publish unregistered; then GET /factory/fields answers, by screen and field only', async function() {
+    var made = withNode(model.createScreen({ id: 'invite_edit', name: 'Invite', source: 'invites' }), 'dropdown', { name: 'invitationEmail', label: 'Invitation email', data: { source: 'function', function: 'orderList' } });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 422, 'a function written for another event');
+    assert.match(res.body.message, /"orderList" is written for "listRows", not "fieldOptions"/);
+    var good = Object.assign({}, made.doc, { nodes: [Object.assign({}, made.doc.nodes[0], { props: Object.assign({}, made.doc.nodes[0].props, { data: { source: 'function', function: 'templateChoices' } }) })] });
+    res = await publish(good);
+    assert.equal(res.status, 200, res.body.message);
+    var cols = await knex('information_schema.columns').where({ table_name: 'invites', column_name: 'invitationEmail' }).first('data_type', 'character_maximum_length');
+    assert.deepEqual([cols.data_type, Number(cols.character_maximum_length)], ['character varying', 200], 'a text column, room for a name');
+
+    res = await call('GET', '/factory/fields/invite_edit/invitationEmail/options', null, 'c2');
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(res.body.dataArray, [{ id: 'Interview invitation', name: 'Interview invitation' }, { id: 'campus', name: 'Campus invite' }], 'cleaned: a name is its id, repeats and extras dropped');
+    assert.deepEqual(seen.pop(), ['templateChoices', 'invitationEmail', 'c2', 'u1'], 'the field, the caller\'s company, who asked');
+
+    res = await call('GET', '/factory/fields/invite_edit/nope/options');
+    assert.equal(res.status, 404, 'no such field');
+    res = await call('GET', '/factory/fields/no_such_screen/invitationEmail/options');
+    assert.equal(res.status, 404, 'no such screen');
+  });
+
   var actionsDoc;
   await t.test('a button whose parameters its function does not take is refused at publish', async function() {
     var made = withNode(model.createScreen({ id: 'order_actions', name: 'Order actions', source: 'orders' }), 'buttons', {
@@ -497,8 +528,8 @@ test('functions named by controls', async function(t) {
     res = await call('GET', '/factory/feed/order_view?id=' + ids.GA1);
     assert.equal(res.status, 200, res.body.message);
     assert.deepEqual(res.body.dataArray[0].entries, [
-      { id: 'c' + saved.body.dataArray[0].id, kind: 'comment', text: 'Customer asked for gift wrap', author: { name: 'Riya', badge: 'Packing' }, at: 'Today', files: [], sub: null, buttons: ['notify'], convert: null, converted: null },
-      { id: 'status', kind: 'event', text: 'Status: ordered', author: null, at: null, files: [], sub: null, buttons: [], convert: null, converted: null }
+      { id: 'c' + saved.body.dataArray[0].id, kind: 'comment', text: 'Customer asked for gift wrap', author: { name: 'Riya', badge: 'Packing' }, at: 'Today', files: [], sub: null, buttons: ['notify'], convert: null, converted: null, card: null },
+      { id: 'status', kind: 'event', text: 'Status: ordered', author: null, at: null, files: [], sub: null, buttons: [], convert: null, converted: null, card: null }
     ], 'cleaned: the entry with no id and the empty one dropped');
     assert.deepEqual(seen.pop(), ['orderFeed', ids.GA1, 'GA1', made.id, 'u1']);
   });
