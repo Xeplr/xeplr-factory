@@ -1,8 +1,10 @@
 // A RECORDER'S SIGNED LINK, ready made: uploadLinkFunction against a real
-// Postgres and a saved S3 connection (@xeplr/connections), through the
-// factory router's POST /factory/upload-link. The link is signed locally by
-// @xeplr/actions' s3-upload-link — the keys are made up and nothing is sent
-// to S3. Skipped, out loud, when there is no Postgres.
+// Postgres and a saved S3 / Google Drive connection (@xeplr/connections),
+// through the factory router's POST /factory/upload-link. The S3 link is
+// signed locally by @xeplr/actions' s3-upload-link — the keys are made up and
+// nothing is sent to S3. The Drive link's action stands in for Google (it
+// records what it is asked): nothing is sent to Google. Skipped, out loud,
+// when there is no Postgres.
 
 var { test, before, after } = require('node:test');
 var assert = require('node:assert/strict');
@@ -17,13 +19,13 @@ var applyMigrations = require('./applyMigrations');
 var DB = 'xeplr_factory_upload_link_' + process.pid;
 var admin, knex, server, base, model, skip = null;
 var factory, db, actions, connections;
-var bucketId, otherId, slackId;
+var bucketId, otherId, slackId, driveId;
 var asked = [];
 
-async function call(method, url, body, company) {
+async function call(method, url, body, company, extra) {
   var res = await fetch(base + url, {
     method: method,
-    headers: Object.assign({ 'x-company-id': company || 'c1' }, body ? { 'content-type': 'application/json' } : {}),
+    headers: Object.assign({ 'x-company-id': company || 'c1' }, body ? { 'content-type': 'application/json' } : {}, extra || {}),
     body: body ? JSON.stringify(body) : undefined
   });
   return { status: res.status, body: await res.json() };
@@ -56,13 +58,23 @@ before(async function() {
   connections = require('@xeplr/connections');
   var connDir = path.dirname(require.resolve('@xeplr/connections/package.json'));
   await knex.raw(fs.readFileSync(path.join(connDir, 'migrations/connections_0001_connection_info.sql'), 'utf8'));
-  connections.configure({ types: ['s3', 'slack'] });
+  // A Google Drive (Sign in with Google) connection, as an app adds its type:
+  // the fields its login holds, given to the link as they are.
+  var DRIVE_TYPE = {
+    name: 'test_google_drive', label: 'Google Drive (test)',
+    fields: [{ name: 'clientId', label: 'OAuth client ID', required: true }, { name: 'clientSecret', label: 'OAuth client secret', kind: 'secret', required: true },
+      { name: 'refreshToken', label: 'Google sign-in', kind: 'secret', required: true }, { name: 'folderName', label: 'Folder name' }],
+    toConnection: function(login) { return login; },
+    test: function() { return 'Not tried: a stand-in.'; }
+  };
+  connections.configure({ types: ['s3', 'slack'], add: [DRIVE_TYPE] });
 
   var KEYS = { accessKeyId: 'AKIAEXAMPLEKEY000001', secretAccessKey: 'made-up-secret-not-a-real-key-000000000' };
   await asC1(async function() {
     bucketId = (await connections.add({ label: 'Interviews bucket', connectionType: 's3', values: Object.assign({ bucket: 'acme-interviews', region: 'ap-south-1', prefix: 'videos' }, KEYS) }, 'u1')).id;
     otherId = (await connections.add({ label: 'Second bucket', connectionType: 's3', values: Object.assign({ bucket: 'acme-other', region: 'eu-west-1' }, KEYS) }, 'u1')).id;
     slackId = (await connections.add({ label: 'Team Slack', connectionType: 'slack', values: { postsWith: 'webhook', webhookUrl: 'https://hooks.slack.com/services/T0/B0/x' } }, 'u1')).id;
+    driveId = (await connections.add({ label: 'My Google Drive', connectionType: 'test_google_drive', values: { clientId: '1-made-up.apps.googleusercontent.com', clientSecret: 'made-up-client-secret', refreshToken: 'made-up-refresh-token', folderName: 'Interviews' } }, 'u1')).id;
   });
 
   model = await import('@xeplr/ui-factory/model');
@@ -79,6 +91,7 @@ before(async function() {
   }));
   actions.register(factory.uploadLinkFunction({ name: 'slackLink', connection: function() { return slackId; } }));
   actions.register(factory.uploadLinkFunction({ name: 'goneLink', connection: 'no-such-connection' }));
+  actions.register(factory.uploadLinkFunction({ name: 'driveLink', connection: function() { return driveId; }, folder: 'backend-hiring', fileName: function(ctx) { return 'asha-' + ctx.user.id + '.webm'; } }));
   await factory.init({ knex: knex });
 
   var app = express();
@@ -102,7 +115,7 @@ test('uploadLinkFunction: a function for a recorder\'s uploadFrom, and says what
   assert.equal(f.event, 'uploadLink', 'what a recorder\'s uploadFrom asks for');
   assert.equal(typeof f.execute, 'function');
   assert.throws(function() { require('..').uploadLinkFunction({ connection: 'abc' }); }, /the function's name/);
-  assert.throws(function() { require('..').uploadLinkFunction({ name: 'x' }); }, /which S3 connection/);
+  assert.throws(function() { require('..').uploadLinkFunction({ name: 'x' }); }, /which S3 or Google Drive connection/);
 });
 
 test('a recorder naming it gets a signed PUT link to the saved bucket, in its folder', async function(t) {
@@ -157,4 +170,59 @@ test('no usable link: a missing, unopenable or non-S3 connection is refused, nev
   // Another company never reaches c1's bucket: its connection is not found.
   var fn = factory.uploadLinkFunction({ name: 'z', connection: bucketId });
   await assert.rejects(db.runWithMt({ mtId1: 'c2' }, function() { return fn.execute({ user: { id: 'u9' }, query: {} }); }), /could not be opened/);
+});
+
+/** Google stands in: drive-upload-link as it is (its inputs), recording what it is asked instead of calling Google. */
+async function withDriveStandIn(fn) {
+  var real = actions.builtins.driveUploadLink;
+  var seen = [];
+  actions.builtins.driveUploadLink = Object.assign({}, real, {
+    execute: function(ctx) {
+      seen.push(ctx.input);
+      return { name: ctx.input.name, folder: 'folder-1', method: 'PUT', url: 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc', headers: { 'content-type': ctx.input.contentType }, bytes: ctx.input.bytes == null ? null : ctx.input.bytes, expiresAt: '2026-12-25T00:00:00.000Z' };
+    }
+  });
+  try { return await fn(seen); } finally { actions.builtins.driveUploadLink = real; }
+}
+
+test('a Google Drive connection: the link is drive-upload-link\'s, opened with the asking page\'s origin', async function(t) {
+  if (skip) return t.skip(skip);
+  assert.ok(actions.builtins.driveUploadLink, 'this @xeplr/actions has drive-upload-link');
+  var made = recorderScreen('drive_rec', 'driveLink');
+  var res = await publish(made.doc);
+  assert.equal(res.status, 200, res.body.message);
+  await withDriveStandIn(async function(seen) {
+    res = await call('POST', '/factory/upload-link/drive_rec', { node: made.id, contentType: 'video/webm', bytes: 4096 }, 'c1', { origin: 'https://intervw.example.com' });
+    assert.equal(res.status, 200, res.body.message);
+    var link = res.body.dataArray[0];
+    assert.equal(link.method, 'PUT');
+    assert.equal(link.url, 'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&upload_id=abc');
+    assert.equal(link.key, 'backend-hiring — asha-u1.webm', 'the folder in front of the name; the key is the file\'s name');
+    assert.equal(link.headers['content-type'], 'video/webm');
+    assert.equal(seen.length, 1);
+    var asked = seen[0];
+    assert.equal(asked.name, 'backend-hiring — asha-u1.webm');
+    assert.equal(asked.contentType, 'video/webm');
+    assert.equal(asked.bytes, 4096);
+    assert.equal(asked.origin, 'https://intervw.example.com', 'the page that will send');
+    assert.equal(asked.connection.clientId, '1-made-up.apps.googleusercontent.com', 'the saved connection, opened here');
+    assert.equal(asked.connection.folderName, 'Interviews');
+    assert.ok(!/made-up-client-secret|made-up-refresh-token/.test(JSON.stringify(res.body)), 'the sign-in never leaves');
+
+    // No Origin header (or one that is not a web page): none is passed on.
+    res = await call('POST', '/factory/upload-link/drive_rec', { node: made.id, contentType: 'video/webm' }, 'c1', { origin: 'null' });
+    assert.equal(res.status, 200, res.body.message);
+    assert.equal(seen[1].origin, undefined);
+    assert.equal(seen[1].bytes, undefined);
+  });
+});
+
+test('a Google Drive link the action refuses is refused, never answered', async function(t) {
+  if (skip) return t.skip(skip);
+  var fn = factory.uploadLinkFunction({ name: 'w', connection: function() { return driveId; } });
+  var real = actions.builtins.driveUploadLink;
+  actions.builtins.driveUploadLink = Object.assign({}, real, { execute: function() { throw new Error('Google refused (403)'); } });
+  try {
+    await assert.rejects(asC1(function() { return fn.execute({ user: { id: 'u1' }, query: { contentType: 'video/webm', origin: 'https://a.example' } }); }), /Google refused \(403\)/);
+  } finally { actions.builtins.driveUploadLink = real; }
 });
