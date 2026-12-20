@@ -87,6 +87,21 @@ function registerAll() {
       return [{ name: 'Interview invitation' }, { id: 'campus', name: 'Campus invite', secret: 'x' }, { id: 'campus' }, null];
     }
   });
+  // A choice that depends on other fields (dependsOn): a database's tables for
+  // the connection chosen above. It is given only those fields' values, and a
+  // signal aborted when the caller leaves — 'slow' waits for it.
+  actions.register({
+    name: 'tableChoices', event: 'fieldOptions', description: 'The tables of the connection chosen',
+    execute: function(ctx) {
+      seen.push(['tableChoices', ctx.values, Boolean(ctx.signal)]);
+      if (ctx.values.connectionInfoId === 'slow') {
+        return new Promise(function(resolve) {
+          ctx.signal.addEventListener('abort', function() { seen.push(['tableChoices stopped']); resolve([]); });
+        });
+      }
+      return ctx.values.connectionInfoId ? [ctx.values.connectionInfoId + '.shipments'] : [];
+    }
+  });
   // A button that asks for rows — the packets an order went out in — and the
   // rows it starts from (what was given last time).
   actions.register({
@@ -397,6 +412,38 @@ test('functions named by controls', async function(t) {
     assert.equal(res.status, 404, 'no such screen');
   });
 
+  await t.test('a choice that depends on other fields: given only their values, stopped when the caller leaves', async function() {
+    var doc = model.createScreen({ id: 'pick_table', name: 'Pick a table', source: 'picks' });
+    var conn = withNode(doc, 'text', { name: 'connectionInfoId', label: 'Connection' });
+    var note = withNode(conn.doc, 'text', { name: 'note', label: 'Note' });
+    var made = withNode(note.doc, 'dropdown', { name: 'tableName', label: 'Table', data: { source: 'function', function: 'tableChoices', dependsOn: ['connectionInfoId'] } });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 200, res.body.message);
+
+    var sent = encodeURIComponent(JSON.stringify({ connectionInfoId: 'c9', note: 'not for the function', other: 1 }));
+    res = await call('GET', '/factory/fields/pick_table/tableName/options?values=' + sent);
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(res.body.dataArray, [{ id: 'c9.shipments', name: 'c9.shipments' }]);
+    assert.deepEqual(seen.pop(), ['tableChoices', { connectionInfoId: 'c9' }, true], 'only the field it depends on, and a signal');
+
+    res = await call('GET', '/factory/fields/pick_table/tableName/options?values=' + encodeURIComponent(JSON.stringify({ connectionInfoId: { $ne: 1 } })));
+    assert.deepEqual(seen.pop()[1], {}, 'an object is not a value: dropped');
+    res = await call('GET', '/factory/fields/pick_table/tableName/options');
+    assert.deepEqual(seen.pop()[1], {}, 'none sent: an empty set');
+    res = await call('GET', '/factory/fields/pick_table/tableName/options?values=not-json');
+    assert.equal(res.status, 400);
+    assert.match(res.body.message, /values must be JSON/);
+
+    // The caller leaves while the function waits: its signal is aborted.
+    var ctl = new AbortController();
+    var asked = fetch(base + '/factory/fields/pick_table/tableName/options?values=' + encodeURIComponent(JSON.stringify({ connectionInfoId: 'slow' })), { headers: { 'x-company-id': 'c1' }, signal: ctl.signal }).catch(function() { return null; });
+    for (var i = 0; i < 100 && !seen.some(function(x) { return x[0] === 'tableChoices' && x[1].connectionInfoId === 'slow'; }); i++) await new Promise(function(r) { setTimeout(r, 10); });
+    ctl.abort();
+    await asked;
+    for (var j = 0; j < 100 && !seen.some(function(x) { return x[0] === 'tableChoices stopped'; }); j++) await new Promise(function(r) { setTimeout(r, 10); });
+    assert.ok(seen.some(function(x) { return x[0] === 'tableChoices stopped'; }), 'the function\'s signal was aborted when the caller left');
+  });
+
   var actionsDoc;
   await t.test('a button whose parameters its function does not take is refused at publish', async function() {
     var made = withNode(model.createScreen({ id: 'order_actions', name: 'Order actions', source: 'orders' }), 'buttons', {
@@ -672,13 +719,13 @@ test('functions named by controls', async function(t) {
     res = await call('GET', '/factory/details/order_facts?id=' + ids.GA2);
     assert.equal(res.status, 200, res.body.message);
     assert.deepEqual(res.body.dataArray[0], { sections: [
-      { kind: 'facts', title: 'Order', rows: [{ label: 'Name', text: 'GA2', href: null, tone: null }, { label: 'Status', text: status, href: null, tone: 'success' }], items: [] },
-      { kind: 'facts', title: 'Contact', rows: [{ label: 'Phone', text: '+91 98', href: 'tel:+9198', tone: null }, { label: 'Site', text: 'evil', href: null, tone: null }], items: [] }
+      { kind: 'facts', title: 'Order', rows: [{ label: 'Name', text: 'GA2', href: null, tone: null, button: null }, { label: 'Status', text: status, href: null, tone: 'success', button: null }], items: [] },
+      { kind: 'facts', title: 'Contact', rows: [{ label: 'Phone', text: '+91 98', href: 'tel:+9198', tone: null, button: null }, { label: 'Site', text: 'evil', href: null, tone: null, button: null }], items: [] }
     ], more: true }, 'the empty row, the empty section and the script link are gone');
     assert.deepEqual(seen.pop(), ['orderDetails', 'GA2', false]);
 
     res = await call('GET', '/factory/details/order_facts?id=' + ids.GA2 + '&more=1');
-    assert.deepEqual(res.body.dataArray[0], { sections: [{ kind: 'facts', title: 'More', rows: [{ label: 'Age', text: '3 days', href: null, tone: null }], items: [] }], more: false });
+    assert.deepEqual(res.body.dataArray[0], { sections: [{ kind: 'facts', title: 'More', rows: [{ label: 'Age', text: '3 days', href: null, tone: null, button: null }], items: [] }], more: false });
     assert.deepEqual(seen.pop(), ['orderDetails', 'GA2', true]);
 
     res = await call('GET', '/factory/details/order_facts?id=' + ids.GA2, null, 'c2');
