@@ -51,6 +51,15 @@ function registerAll() {
       return { rows: [{ id: year, orderNumber: 'Holidays ' + year }], pick: { options: [{ key: 2026 }, { key: '2027', label: 'Next year' }, { key: '' }, { key: '2027' }], value: year } };
     }
   });
+  // A list's Download: what it was asked for, and the sheet it writes.
+  actions.register({
+    name: 'paySheet', event: 'listDownload',
+    execute: function(ctx) {
+      seen.push(['paySheet', ctx.query.pick, ctx.query.q]);
+      return { filename: 'Pay: ' + (ctx.query.pick || 'now'), title: 'Salary sheet', columns: [{ header: 'Person' }, { header: 'Paid days', kind: 'number' }, { header: 'Monthly salary', kind: 'number' }, { header: 'Amount', kind: 'number', numFmt: '#,##0.00' }],
+        rows: [{ values: ['Asha', 28.5, null, { formula: 'C{row}/30*B{row}' }] }, { values: ['Total', null, null, { formula: 'SUM(D{first}:D{prev})' }], kind: 'total' }] };
+    }
+  });
   // A list with two dropdowns: the year and the person, each with its options.
   actions.register({
     name: 'leaveList', event: 'listRows',
@@ -583,6 +592,26 @@ test('functions named by controls', async function(t) {
     res = await call('GET', '/factory/rows/orders_board?pick=2027');
     assert.equal(res.status, 400, 'a list with no dropdown');
     assert.match(res.body.message, /no dropdown/);
+  });
+
+  await t.test('a Download: its function gets the list\'s query; the .xlsx it writes comes back, with formulas', async function() {
+    var pay = withNode(model.createScreen({ id: 'pay_list', name: 'Pay days' }), 'list', {
+      rowsFrom: 'yearList', actions: [], pick: { label: 'Year' }, search: { placeholder: 'Search' }, download: { label: 'Download Excel', from: 'paySheet' }, columns: [{ field: 'orderNumber', label: 'Pay' }]
+    });
+    var pub = await publish(pay.doc);
+    assert.equal(pub.status, 200, pub.body.message);
+    var res = await call('GET', '/factory/download/pay_list?pick=2027&q=asha');
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(seen.pop(), ['paySheet', '2027', 'asha']);
+    var file = res.body.dataArray[0];
+    assert.equal(file.filename, 'Pay- 2027.xlsx');
+    assert.match(file.contentType, /spreadsheetml/);
+    var fflate = require('fflate');
+    var sheet = fflate.strFromU8(fflate.unzipSync(Buffer.from(file.base64, 'base64'))['xl/worksheets/sheet1.xml']);
+    assert.match(sheet, /<f>C\d+\/30\*B\d+<\/f>/);
+    assert.match(sheet, /<f>SUM\(D\d+:D\d+\)<\/f>/);
+    res = await call('GET', '/factory/download/year_list');
+    assert.equal(res.status, 404, 'a list with no Download');
   });
 
   await t.test('several dropdowns: each choice reaches the function by its key, and each comes back cleaned', async function() {
