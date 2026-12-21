@@ -68,7 +68,7 @@
     "@xeplr/actions": "^2.19.3",
     "@xeplr/auth": "^1.9.0",
     "@xeplr/connections": "^0.3.0",
-    "@xeplr/ui-factory": "^1.43.2",
+    "@xeplr/ui-factory": "^1.48.0",
     "express": "^5.2.0",
     "multer": "^2.3.1"
   }
