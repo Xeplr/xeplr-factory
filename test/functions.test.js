@@ -422,6 +422,23 @@ test('functions named by controls', async function(t) {
     assert.equal(res.status, 404, 'no such screen');
   });
 
+  await t.test('a text field\'s {{values}} (insertValues) come from a fieldOptions function, given what it depends on', async function() {
+    var doc = model.createScreen({ id: 'column_words', name: 'Column', source: 'column_words' });
+    var conn = withNode(doc, 'text', { name: 'connectionInfoId', label: 'Connection' });
+    var made = withNode(conn.doc, 'text', { name: 'value', label: 'Value', insertValues: { function: 'tableChoices', dependsOn: ['connectionInfoId'] } });
+    var res = await publish(made.doc);
+    assert.equal(res.status, 200, res.body.message);
+    res = await call('GET', '/factory/fields/column_words/value/options?values=' + encodeURIComponent(JSON.stringify({ connectionInfoId: 'c4', other: 1 })));
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(res.body.dataArray, [{ id: 'c4.shipments', name: 'c4.shipments' }]);
+    assert.deepEqual(seen.pop(), ['tableChoices', { connectionInfoId: 'c4' }, true], 'only the field it depends on, and a signal');
+    res = await call('GET', '/factory/fields/column_words/connectionInfoId/options');
+    assert.equal(res.status, 404, 'a plain text field has none');
+    var unknown = withNode(doc, 'text', { name: 'v2', label: 'V', insertValues: { function: 'nobodyWroteThis' } });
+    res = await publish(Object.assign({}, unknown.doc, { id: 'column_words_2', source: 'column_words_2' }));
+    assert.notEqual(res.status, 200, 'a function nobody registered is refused at publish');
+  });
+
   await t.test('a choice that depends on other fields: given only their values, stopped when the caller leaves', async function() {
     var doc = model.createScreen({ id: 'pick_table', name: 'Pick a table', source: 'picks' });
     var conn = withNode(doc, 'text', { name: 'connectionInfoId', label: 'Connection' });
