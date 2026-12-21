@@ -51,6 +51,16 @@ function registerAll() {
       return { rows: [{ id: year, orderNumber: 'Holidays ' + year }], pick: { options: [{ key: 2026 }, { key: '2027', label: 'Next year' }, { key: '' }, { key: '2027' }], value: year } };
     }
   });
+  // A list with two dropdowns: the year and the person, each with its options.
+  actions.register({
+    name: 'leaveList', event: 'listRows',
+    execute: function(ctx) {
+      seen.push(['leaveList', Object.assign({}, ctx.query.pick)]);
+      var year = ctx.query.pick.year || '2026';
+      return { rows: [{ id: year, orderNumber: 'Leave ' + year + ' ' + (ctx.query.pick.person || 'me') }],
+        pick: { year: { options: [{ key: '2026' }, { key: '2027' }], value: year }, person: { options: [], value: '' } } };
+    }
+  });
   actions.register({
     name: 'orderActivity', event: 'rowDetails',
     execute: function(ctx) { return [{ text: 'Status set for ' + ctx.id, sub: ctx.column.label }]; }
@@ -556,6 +566,25 @@ test('functions named by controls', async function(t) {
     res = await call('GET', '/factory/rows/orders_board?pick=2027');
     assert.equal(res.status, 400, 'a list with no dropdown');
     assert.match(res.body.message, /no dropdown/);
+  });
+
+  await t.test('several dropdowns: each choice reaches the function by its key, and each comes back cleaned', async function() {
+    var leave = withNode(model.createScreen({ id: 'leave_list', name: 'Leave' }), 'list', {
+      rowsFrom: 'leaveList', actions: [], pick: [{ key: 'year', label: 'Year' }, { key: 'person', label: 'Employee' }], columns: [{ field: 'orderNumber', label: 'Leave' }]
+    });
+    var pub = await publish(leave.doc);
+    assert.equal(pub.status, 200, pub.body.message);
+    var res = await call('GET', '/factory/rows/leave_list');
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(seen.pop(), ['leaveList', { year: '', person: '' }]);
+    assert.deepEqual(res.body.dataArray[0].pick, { year: { options: [{ key: '2026', label: '2026' }, { key: '2027', label: '2027' }], value: '2026' }, person: { options: [], value: '' } });
+    res = await call('GET', '/factory/rows/leave_list?pick=' + encodeURIComponent('year:2027;person:' + encodeURIComponent('a;b:c')));
+    assert.equal(res.status, 200, res.body.message);
+    assert.deepEqual(seen.pop(), ['leaveList', { year: '2027', person: 'a;b:c' }]);
+    assert.equal(res.body.dataArray[0].pick.year.value, '2027');
+    res = await call('GET', '/factory/rows/leave_list?pick=' + encodeURIComponent('month:3'));
+    assert.equal(res.status, 400, 'a dropdown the list does not have');
+    assert.match(res.body.message, /no dropdown "month"/);
   });
 
   await t.test('...a card the list does not have is none; a range that is not two days is refused', async function() {
