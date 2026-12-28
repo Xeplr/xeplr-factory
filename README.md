@@ -38,7 +38,7 @@ app.use(factory.router({ access: true, auth: auth.mtMembershipGate }))
 // or per area: factory.router({ access: true, auth: { view, write, design } })
 ```
 
-Mount it after `mtMiddleware()`: every query is scoped to the request's tenant (`mtId1…`), exactly like `BaseModel`. An app without tenancy (no `registerMTs`) gets no tenant filter. A level the request leaves **open** with `'*'` (`@xeplr/db`, *An open level*) is not filtered while another level of the table is pinned to a real id, and then the pinned levels match that id only. Nothing pinned → no rows. Saving a new record with a level open is refused, `403 TENANT_OPEN_WRITE`, and so is a file, whose folder needs every level.
+Mount it after `mtMiddleware()`: every query is scoped to the request's tenant (`mtId1…`), exactly like `BaseModel`. An app without tenancy (no `registerMTs`) gets no tenant filter. A level the request leaves **open** with `'*'` (`@xeplr/db`, *An open level*) is not filtered while another level of the table is pinned to a real id, and then the pinned levels match that id only, plus the rows `'*'` at every level (shared with everyone), which are read but never patched or deleted that way. Every level open → only those shared rows; a level left out → no rows. Saving a new record with a level open is refused, `403 TENANT_OPEN_WRITE`, and so is a file, whose folder needs every level.
 
 Once:
 
