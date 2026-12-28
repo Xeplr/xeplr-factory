@@ -321,6 +321,8 @@ await factory.init({ knex, models: [TaskModel] })     // or factory.registerMode
 
 Every path uses it: the screens' routes (setters after `beforeSave` and before the screen's rules; getters as records are read) and `factory.table()`. A table with no model is left as it is. **Models shape data; events decide behaviour.**
 
+**A table shared at a tenancy level** says so on its model: `static sharedLevels = [1]`. Its rows store `'*'` at that level whoever writes them, so they belong to the levels below. With levels (studio, project), a project's tasks are stamped (`'*'`, project), and every studio on the project and its client read the same rows. The client sends studio `'*'` (an open level), and their writes are not refused, because the table names no studio. Its files are kept in the folder with `'*'` there (`<root>/<app>/_all/<project>/screens/…`). Reads are unchanged: each level matches the request's value OR `'*'` already. A level not 1–4 stops startup.
+
 ## Your own queries: `factory.table()`
 
 The form tables are ordinary tables, so plain `knex('tasks')` works — but then the factory's rules are yours to remember. `factory.table()` is knex with them applied:

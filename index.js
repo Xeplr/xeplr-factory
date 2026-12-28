@@ -58,7 +58,7 @@ async function init(config) {
   var screens = createScreensStore(_knex);
   var records = createRecordsStore(_knex, screens, models);
   var entities = createEntitiesStore(_knex, screens, records);
-  var files = createFilesStore(records, { filesDir: config.filesDir });
+  var files = createFilesStore(records, { filesDir: config.filesDir, models: models });
   var functions = createFunctionsStore(_knex, screens, models, files);
   var designs = createDesignsStore(_knex);
   _stores = { screens: screens, records: records, entities: entities, models: models, files: files, functions: functions, designs: designs };
