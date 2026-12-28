@@ -19,10 +19,10 @@ function where(headers, columns) {
   return asRequest(headers, function() { return scope(knex('jobs'), 'jobs', columns).toSQL().toNative(); });
 }
 
-test('studio "*" with a client: only the client is filtered, exactly', function() {
+test('studio "*" with a client: the client exactly, or a row shared with everyone', function() {
   var q = where({ 'x-studio-id': '*', 'x-client-id': 'c1' }, BOTH);
-  assert.equal(q.sql, 'select * from "jobs" where "jobs"."mtId2" = $1 and "jobs"."isActive" = $2');
-  assert.deepEqual(q.bindings, ['c1', true]);
+  assert.equal(q.sql, 'select * from "jobs" where (("jobs"."mtId2" = $1) or ("jobs"."mtId1" = $2 and "jobs"."mtId2" = $3)) and "jobs"."isActive" = $4');
+  assert.deepEqual(q.bindings, ['c1', '*', '*', true]);
 });
 
 test('nothing open: each level its id or "*", as before', function() {
@@ -30,10 +30,23 @@ test('nothing open: each level its id or "*", as before', function() {
   assert.match(q.sql, /\("jobs"."mtId1" = \$1 or "jobs"."mtId1" = \$2\) and \("jobs"."mtId2" = \$3 or "jobs"."mtId2" = \$4\)/);
 });
 
-test('nothing pinned, or a one-level table with its level open: nothing', function() {
-  assert.match(where({ 'x-studio-id': '*', 'x-client-id': '*' }, BOTH).sql, /1 = 0/);
+test('every level open: only the rows shared with everyone; a level left out: nothing', function() {
+  var all = where({ 'x-studio-id': '*', 'x-client-id': '*' }, BOTH);
+  assert.equal(all.sql, 'select * from "jobs" where (("jobs"."mtId1" = $1 and "jobs"."mtId2" = $2)) and "jobs"."isActive" = $3');
   assert.match(where({ 'x-studio-id': '*' }, BOTH).sql, /1 = 0/);
-  assert.match(where({ 'x-studio-id': '*', 'x-client-id': 'c1' }, ONE).sql, /1 = 0/);
+  var one = where({ 'x-studio-id': '*', 'x-client-id': 'c1' }, ONE);   // a one-level table: only its everyone rows
+  assert.equal(one.sql, 'select * from "jobs" where (("jobs"."mtId1" = $1)) and "jobs"."isActive" = $2');
+});
+
+test('a write through an open level never reaches the rows shared with everyone', function() {
+  var q = asRequest({ 'x-studio-id': '*', 'x-client-id': 'c1' }, function() {
+    return scope(knex('jobs'), 'jobs', BOTH, { write: true }).update({ name: 'x' }).toSQL().toNative();
+  });
+  assert.match(q.sql, /and not \("jobs"."mtId1" = \$\d+ and "jobs"."mtId2" = \$\d+\)/);
+  var plain = asRequest({ 'x-studio-id': 's1', 'x-client-id': 'c1' }, function() {
+    return scope(knex('jobs'), 'jobs', BOTH, { write: true }).update({ name: 'x' }).toSQL().toNative();
+  });
+  assert.doesNotMatch(plain.sql, /not \(/, 'nothing open: as before');
 });
 
 test('an insert with a level open is refused, 403 TENANT_OPEN_WRITE', function() {
