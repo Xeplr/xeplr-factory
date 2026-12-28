@@ -41,7 +41,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@xeplr/db": "^1.3.0",
+    "@xeplr/db": "^1.3.1",
     "@xeplr/schema-handler": "^1.1.0",
     "@xeplr/utils": "^1.1.0 || ^2.3.0",
     "fflate": "^0.8.4"
